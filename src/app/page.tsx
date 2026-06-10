@@ -1,65 +1,151 @@
-import Image from "next/image";
+"use client"
+
+import { useEffect, useState, useCallback, useRef } from "react"
+import { ChannelCard } from "@/components/channel-card"
+import { Input } from "@/components/ui/input"
+
+interface Channel {
+  id: string
+  name: string
+  logo: string
+  group: string
+  url: string
+}
 
 export default function Home() {
+  const [channels, setChannels] = useState<Channel[]>([])
+  const [groups, setGroups] = useState<string[]>([])
+  const [total, setTotal] = useState(0)
+  const [query, setQuery] = useState("")
+  const [selectedGroup, setSelectedGroup] = useState("")
+  const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const offsetRef = useRef(0)
+  const sentinelRef = useRef<HTMLDivElement>(null)
+
+  const fetchGroups = useCallback(async () => {
+    const res = await fetch("/api/groups")
+    const data = await res.json()
+    setGroups(data.groups)
+  }, [])
+
+  const fetchChannels = useCallback(async (reset = false) => {
+    if (reset) {
+      setLoading(true)
+      offsetRef.current = 0
+    } else {
+      setLoadingMore(true)
+    }
+
+    const params = new URLSearchParams()
+    if (query) params.set("q", query)
+    if (selectedGroup) params.set("group", selectedGroup)
+    params.set("limit", "50")
+    params.set("offset", String(offsetRef.current))
+
+    const res = await fetch(`/api/channels?${params}`)
+    const data = await res.json()
+
+    setChannels((prev) => (reset ? data.channels : [...prev, ...data.channels]))
+    setTotal(data.total)
+    setLoading(false)
+    setLoadingMore(false)
+  }, [query, selectedGroup])
+
+  useEffect(() => {
+    fetchGroups()
+  }, [fetchGroups])
+
+  useEffect(() => {
+    fetchChannels(true)
+  }, [fetchChannels])
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current
+    if (!sentinel) return
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting && !loadingMore && channels.length < total) {
+          offsetRef.current += 50
+          fetchChannels()
+        }
+      },
+      { threshold: 0.1 }
+    )
+
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [channels.length, total, loadingMore, fetchChannels])
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
+    <div className="min-h-screen bg-background">
+      <header className="sticky top-0 z-10 border-b bg-background/80 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-7xl items-center gap-4 px-4 py-3">
+          <h1 className="shrink-0 text-xl font-bold tracking-tight">
+            Obbsor TV
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+          <Input
+            placeholder="Search channels..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="max-w-sm"
+          />
+          <select
+            value={selectedGroup}
+            onChange={(e) => setSelectedGroup(e.target.value)}
+            className="h-10 rounded-lg border bg-background px-3 text-sm"
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            <option value="">All Categories</option>
+            {groups.map((g) => (
+              <option key={g} value={g}>
+                {g}
+              </option>
+            ))}
+          </select>
+          <span className="text-sm text-muted-foreground">
+            {total > 0 ? `${total} channels` : ""}
+          </span>
         </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl px-4 py-6">
+        {loading ? (
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+            {Array.from({ length: 24 }).map((_, i) => (
+              <div
+                key={i}
+                className="aspect-[3/4] animate-pulse rounded-xl bg-muted"
+              />
+            ))}
+          </div>
+        ) : channels.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
+            <p className="text-lg font-medium">No channels found</p>
+            <p className="text-sm">Try adjusting your search or filters</p>
+          </div>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6">
+              {channels.map((ch) => (
+                <ChannelCard
+                  key={`${ch.id}-${ch.url}`}
+                  id={ch.id}
+                  name={ch.name}
+                  logo={ch.logo}
+                  group={ch.group}
+                />
+              ))}
+            </div>
+            <div ref={sentinelRef} className="h-10" />
+            {loadingMore && (
+              <div className="flex justify-center py-4">
+                <div className="h-6 w-6 animate-spin rounded-full border-2 border-primary border-t-transparent" />
+              </div>
+            )}
+          </>
+        )}
       </main>
     </div>
-  );
+  )
 }
